@@ -102,3 +102,11 @@ def parse_positive_int(text: str) -> int:
     if not (value.isascii() and value.isdigit()) or int(value) <= 0:
         raise ValidationError("1 이상의 정수를 입력해야 합니다.", "예: -limit 10")
     return int(value)
+
+
+def parse_day(text: str) -> int:
+    """매월 며칠인지(1~31)를 반환합니다."""
+    value = text.strip()
+    if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= 31:
+        raise ValidationError("날짜는 1~31 사이의 숫자여야 합니다.", "예: 25")
+    return int(value)

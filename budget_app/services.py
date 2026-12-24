@@ -1,5 +1,6 @@
 """업무 규칙을 처리합니다. 화면 입출력은 하지 않습니다."""
 
+import calendar
 import heapq
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace
@@ -12,6 +13,7 @@ from budget_app.models import (
     Budget,
     ImportResult,
     MonthlySummary,
+    RecurringRule,
     SearchFilter,
     Transaction,
     TransactionChanges,
@@ -21,6 +23,8 @@ from budget_app.repositories import (
     DATA_FILES,
     BudgetStore,
     CategoryStore,
+    IdSequence,
+    RecurringStore,
     TransactionRepository,
 )
 
@@ -31,6 +35,7 @@ class CategoryService:
     def __init__(self, data_dir: Path) -> None:
         self.categories = CategoryStore(data_dir)
         self.transactions = TransactionRepository(data_dir)
+        self.recurring = RecurringStore(data_dir)
 
     def list_names(self) -> list[str]:
         return sorted(self.categories.load())
@@ -55,10 +60,12 @@ class CategoryService:
                 "category list 로 확인하세요.",
             )
         used = sum(1 for t in self.transactions.iter_all() if t.category == name)
-        if used:
+        rules = sum(1 for r in self.recurring.load() if r.category == name)
+        if used or rules:
             raise BudgetError(
-                f"사용 중인 카테고리는 삭제할 수 없습니다: {name} (거래 {used}건)",
-                f"search -category {name} 로 확인한 뒤 update 로 카테고리를 바꾸세요.",
+                f"사용 중인 카테고리는 삭제할 수 없습니다: {name} "
+                f"(거래 {used}건, 반복 내역 {rules}건)",
+                "거래는 update 로 바꾸고, 반복 내역은 recurring remove 로 지우세요.",
             )
         self.categories.save(n for n in names if n != name)
         return name
@@ -224,3 +231,68 @@ def parse_row(row: dict[str, str], categories: list[str]) -> TransactionDraft:
         memo=validators.normalize_memo(row["memo"]),
         tags=validators.parse_tags(row["tags"]),
     )
+
+
+class RecurringService:
+    """반복 내역 등록과 월별 자동 생성 규칙."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.rules = RecurringStore(data_dir)
+        self.categories = CategoryStore(data_dir)
+        self.transactions = TransactionRepository(data_dir)
+        self.sequence = IdSequence(data_dir)
+
+    def category_names(self) -> list[str]:
+        return sorted(self.categories.load())
+
+    def list_rules(self) -> list[RecurringRule]:
+        return self.rules.load()
+
+    def add(self, rule: RecurringRule) -> RecurringRule:
+        validators.parse_registered_category(rule.category, self.categories.load())
+        rules = self.rules.load()
+        largest = max((int(r.id.removeprefix("RC-")) for r in rules), default=0)
+        number = self.sequence.next_number("recurring", largest)
+        saved = replace(rule, id=f"RC-{number:04d}")
+        self.rules.save([*rules, saved])
+        return saved
+
+    def remove(self, rule_id: str) -> None:
+        rules = self.rules.load()
+        remaining = [r for r in rules if r.id != rule_id]
+        if len(remaining) == len(rules):
+            raise BudgetError(
+                f"없는 데이터입니다: {rule_id}", "recurring list 로 id를 확인하세요."
+            )
+        self.rules.save(remaining)
+
+    def run(self, month: str) -> tuple[int, int]:
+        """그달의 거래를 만들고 (생성 건수, 건너뛴 건수)를 반환합니다."""
+        year, month_number = map(int, month.split("-"))
+        last_day = calendar.monthrange(year, month_number)[1]
+        made = {
+            t.source
+            for t in self.transactions.iter_all()
+            if t.source and t.source.endswith(f":{month}")
+        }
+        rules = self.rules.load()
+        pending = [r for r in rules if f"{r.id}:{month}" not in made]
+
+        if pending:
+            ids = self.transactions.next_ids(len(pending))
+            added = [
+                Transaction(
+                    id=new_id,
+                    type=r.type,
+                    date=f"{month}-{min(r.day, last_day):02d}",
+                    amount=r.amount,
+                    category=r.category,
+                    memo=r.memo,
+                    tags=list(r.tags),
+                    source=f"{r.id}:{month}",
+                )
+                for new_id, r in zip(ids, pending)
+            ]
+            # 임시 파일에 쓰고 교체하므로 전부 반영되거나 전혀 반영되지 않습니다.
+            self.transactions.replace_all(chain(self.transactions.iter_all(), added))
+        return len(pending), len(rules) - len(pending)

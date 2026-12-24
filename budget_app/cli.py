@@ -15,13 +15,18 @@ from budget_app.decorators import (
 from budget_app.errors import BudgetError, ValidationError
 from budget_app.formatter import (
     format_budgets,
+    format_recurring,
     format_summary,
     format_transactions,
 )
 from budget_app.models import SearchFilter, TransactionChanges
-from budget_app.prompts import ask, ask_transaction
+from budget_app.prompts import ask, ask_recurring, ask_transaction
 from budget_app.repositories import create_backup, initialize
-from budget_app.services import BudgetService, CategoryService
+from budget_app.services import (
+    BudgetService,
+    CategoryService,
+    RecurringService,
+)
 
 COMMANDS = {
     "add": "거래 추가",
@@ -83,6 +88,8 @@ def build_parser() -> Parser:
             )
         elif name == "export":
             add_export_options(sub)
+        elif name == "recurring":
+            add_recurring_actions(sub)
         elif name == "delete":
             sub.add_argument("-id", required=True, help="거래 id")
     return parser
@@ -281,6 +288,35 @@ def run_backup(args: argparse.Namespace, data_dir: Path) -> int:
     print(f"[백업 완료] {create_backup(data_dir)}")
     return 0
 
+def add_recurring_actions(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="action", metavar="action", required=True)
+    descriptions = {"add": "등록", "list": "목록", "remove": "삭제", "run": "생성"}
+    for action, description in descriptions.items():
+        sub = actions.add_parser(action, help=description, description=description)
+        sub.add_argument("-datadir", default=argparse.SUPPRESS, help="저장 폴더")
+        if action == "remove":
+            sub.add_argument("-id", required=True, help="규칙 id")
+        elif action == "run":
+            sub.add_argument("-month", required=True, help="YYYY-MM")
+
+
+def run_recurring(args: argparse.Namespace, data_dir: Path) -> int:
+    service = RecurringService(data_dir)
+    if args.action == "add":
+        rule = service.add(ask_recurring(service.category_names()))
+        print(f"[저장 완료] id={rule.id}")
+    elif args.action == "list":
+        print(format_recurring(service.list_rules()))
+    elif args.action == "remove":
+        rule_id = args.id.strip().upper()
+        service.remove(rule_id)
+        print(f"[삭제 완료] id={rule_id}")
+    else:
+        month = validators.parse_month(args.month)
+        created, skipped = service.run(month)
+        print(f"[완료] {month} 생성={created}, 건너뜀={skipped}")
+    return 0
+
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "add": run_add,
     "list": run_list,
@@ -293,6 +329,7 @@ HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "import": run_import,
     "export": run_export,
     "backup": run_backup,
+    "recurring": run_recurring,
 }
 
 

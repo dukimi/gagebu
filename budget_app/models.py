@@ -116,3 +116,16 @@ class ImportResult:
 
     imported: int
     skipped: list[tuple[int, str]]
+
+
+@dataclass(frozen=True)
+class RecurringRule:
+    """매월 반복되는 거래 규칙."""
+
+    id: str
+    type: TransactionType
+    category: str
+    amount: int
+    day: int
+    memo: str = ""
+    tags: list[str] = field(default_factory=list)

@@ -6,12 +6,13 @@ import tempfile
 import zipfile
 from datetime import datetime
 from collections.abc import Iterable, Iterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from budget_app import validators
 from budget_app.errors import BudgetError, CorruptedFileError, ValidationError
-from budget_app.models import Budget, Transaction
+from budget_app.models import Budget, RecurringRule, Transaction
 
 TRANSACTIONS_FILE = "transactions.jsonl"
 CATEGORIES_FILE = "categories.jsonl"
@@ -164,6 +165,31 @@ class BudgetStore:
             self.path,
             ({"month": b.month, "amount": b.amount} for b in budgets),
         )
+
+class RecurringStore:
+    """반복 규칙 파일을 담당합니다."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / RECURRING_FILE
+
+    def load(self) -> list[RecurringRule]:
+        rules: list[RecurringRule] = []
+        for line_number, record in read_jsonl(self.path):
+            try:
+                rule = RecurringRule(**record)
+                int(rule.id.removeprefix("RC-"))
+                validators.parse_type(rule.type)
+                if type(rule.amount) is not int or rule.amount <= 0:
+                    raise ValueError("amount")
+                if type(rule.day) is not int or not 1 <= rule.day <= 31:
+                    raise ValueError("day")
+            except (TypeError, ValueError, AttributeError, ValidationError):
+                raise CorruptedFileError(self.path.name, line_number) from None
+            rules.append(rule)
+        return rules
+
+    def save(self, rules: Iterable[RecurringRule]) -> None:
+        write_jsonl_atomic(self.path, (asdict(rule) for rule in rules))
 
 class IdSequence:
     """마지막으로 발급한 번호를 meta 파일에 기록합니다."""

@@ -3,7 +3,12 @@
 import unicodedata
 from collections.abc import Collection
 
-from budget_app.models import Budget, MonthlySummary, Transaction
+from budget_app.models import (
+    Budget,
+    MonthlySummary,
+    RecurringRule,
+    Transaction,
+)
 
 MAX_MEMO_WIDTH = 30
 
@@ -97,3 +102,22 @@ def format_summary(summary: MonthlySummary, top: int) -> str:
     for rank, (category, amount) in enumerate(summary.top_categories, start=1):
         lines.append(f"{rank}) {category} {amount:,}원")
     return "\n".join(lines)
+
+
+def format_recurring(rules: list[RecurringRule]) -> str:
+    if not rules:
+        return "데이터 없음"
+    headers = ["ID", "매월", "구분", "카테고리", "금액", "메모", "태그"]
+    rows = [
+        [
+            r.id,
+            f"{r.day}일",
+            r.type,
+            r.category,
+            f"{r.amount:,}",
+            truncate(r.memo.replace("\t", " "), MAX_MEMO_WIDTH),
+            ",".join(r.tags).replace("\t", " "),
+        ]
+        for r in rules
+    ]
+    return format_table(headers, rows, right_columns={1, 4})
