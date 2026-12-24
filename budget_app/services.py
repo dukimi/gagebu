@@ -3,12 +3,14 @@
 import heapq
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict, replace
+from itertools import chain
 from pathlib import Path
 
-from budget_app import validators
-from budget_app.errors import BudgetError
+from budget_app import csv_io, validators
+from budget_app.errors import BudgetError, ValidationError
 from budget_app.models import (
     Budget,
+    ImportResult,
     MonthlySummary,
     SearchFilter,
     Transaction,
@@ -16,6 +18,7 @@ from budget_app.models import (
     TransactionDraft,
 )
 from budget_app.repositories import (
+    DATA_FILES,
     BudgetStore,
     CategoryStore,
     TransactionRepository,
@@ -70,9 +73,45 @@ class BudgetService:
     """거래 추가와 조회 규칙."""
 
     def __init__(self, data_dir: Path) -> None:
+        self.data_dir = data_dir
         self.categories = CategoryStore(data_dir)
         self.transactions = TransactionRepository(data_dir)
         self.budgets = BudgetStore(data_dir)
+
+    def import_csv(self, path: Path) -> ImportResult:
+        categories = self.categories.load()
+        drafts: list[TransactionDraft] = []
+        skipped: list[tuple[int, str]] = []
+        for line_number, row in csv_io.read_rows(path):
+            try:
+                drafts.append(parse_row(row, categories))
+            except ValidationError as error:
+                skipped.append((line_number, error.message))
+
+        if drafts:
+            ids = self.transactions.next_ids(len(drafts))
+            added = [
+                Transaction(id=new_id, **asdict(draft))
+                for new_id, draft in zip(ids, drafts)
+            ]
+            # 기존 + 새 거래를 임시 파일에 쓰고 한 번에 교체합니다.
+            self.transactions.replace_all(chain(self.transactions.iter_all(), added))
+        return ImportResult(len(drafts), skipped)
+
+    def export_csv(
+        self, path: Path, condition: SearchFilter, month: str | None = None
+    ) -> int:
+        protected = [self.data_dir / name for name in (*DATA_FILES, "app.log")]
+        if path.exists() and any(p.exists() and path.samefile(p) for p in protected):
+            raise BudgetError(
+                f"저장 파일에는 내보낼 수 없습니다: {path}",
+                "다른 파일 이름을 지정하세요. 예: export.csv",
+            )
+        matched = filter_transactions(self.transactions.iter_all(), condition)
+        if month is not None:
+            matched = (t for t in matched if t.date.startswith(f"{month}-"))
+        return csv_io.write_transactions(path, matched)
+
     def set_budget(self, month: str, amount: int) -> Budget:
         budget = Budget(month, amount)
         others = [b for b in self.budgets.load() if b.month != month]
@@ -173,3 +212,15 @@ def filter_transactions(
         if condition.tag and condition.tag not in t.tags:
             continue
         yield t
+
+
+def parse_row(row: dict[str, str], categories: list[str]) -> TransactionDraft:
+    """CSV 한 행을 검증해 입력값으로 만듭니다."""
+    return TransactionDraft(
+        date=validators.parse_date(row["date"]),
+        type=validators.parse_type(row["type"]),
+        category=validators.parse_registered_category(row["category"], categories),
+        amount=validators.parse_amount(row["amount"]),
+        memo=validators.normalize_memo(row["memo"]),
+        tags=validators.parse_tags(row["tags"]),
+    )

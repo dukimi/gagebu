@@ -77,6 +77,12 @@ def build_parser() -> Parser:
             sub.add_argument("-top", default="5", help="지출 상위 개수 (기본: 5)")
         elif name == "budget":
             add_budget_actions(sub)
+        elif name == "import":
+            sub.add_argument(
+                "-from", dest="csv_path", required=True, help="가져올 CSV"
+            )
+        elif name == "export":
+            add_export_options(sub)
         elif name == "delete":
             sub.add_argument("-id", required=True, help="거래 id")
     return parser
@@ -238,6 +244,39 @@ def run_summary(args: argparse.Namespace, data_dir: Path) -> int:
     print(format_summary(summary, top))
     return 0
 
+def add_export_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("-out", required=True, help="저장할 CSV")
+    parser.add_argument("-month", help="YYYY-MM")
+    parser.add_argument("-from", dest="date_from", help="시작일 YYYY-MM-DD")
+    parser.add_argument("-to", dest="date_to", help="종료일 YYYY-MM-DD")
+
+
+def run_import(args: argparse.Namespace, data_dir: Path) -> int:
+    result = BudgetService(data_dir).import_csv(Path(args.csv_path))
+    for line_number, reason in result.skipped:
+        print(f"[건너뜀] {line_number}행: {reason}")
+    print(f"[완료] imported={result.imported}, skipped={len(result.skipped)}")
+    if result.skipped and not result.imported:
+        raise BudgetError("가져온 거래가 없습니다.", "건너뛴 행의 이유를 확인하세요.")
+    return 0
+
+
+def run_export(args: argparse.Namespace, data_dir: Path) -> int:
+    has_from, has_to = args.date_from is not None, args.date_to is not None
+    if has_from != has_to or (args.month is None and not has_from):
+        raise ValidationError(
+            "기간 조건이 필요합니다.", "-month 또는 -from 과 -to 를 함께 지정하세요."
+        )
+    month = None if args.month is None else validators.parse_month(args.month)
+    condition = SearchFilter(
+        date_from=validators.parse_date(args.date_from) if has_from else None,
+        date_to=validators.parse_date(args.date_to) if has_to else None,
+    )
+    validators.validate_period(condition.date_from, condition.date_to)
+    count = BudgetService(data_dir).export_csv(Path(args.out), condition, month)
+    print(f"[완료] {args.out} ({count} records)")
+    return 0
+
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "add": run_add,
     "list": run_list,
@@ -247,6 +286,8 @@ HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "delete": run_delete,
     "budget": run_budget,
     "summary": run_summary,
+    "import": run_import,
+    "export": run_export,
 }
 
 

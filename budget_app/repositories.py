@@ -154,15 +154,16 @@ class IdSequence:
             numbers[name] = last
         return numbers
 
-    def next_number(self, name: str, largest_in_file: int) -> int:
+    def next_number(self, name: str, largest_in_file: int, count: int = 1) -> int:
+        """번호 count개를 예약하고 첫 번호를 반환합니다."""
         numbers = self._load()
-        number = max(numbers.get(name, 0), largest_in_file) + 1
-        numbers[name] = number
+        first = max(numbers.get(name, 0), largest_in_file) + 1
+        numbers[name] = first + count - 1
         write_jsonl_atomic(
             self.path,
             ({"name": key, "last": value} for key, value in numbers.items()),
         )
-        return number
+        return first
 
 
 def _id_number(transaction_id: str) -> int:
@@ -190,9 +191,13 @@ class TransactionRepository:
                 raise CorruptedFileError(self.path.name, line_number) from None
             yield transaction
 
-    def next_id(self) -> str:
+    def next_ids(self, count: int) -> list[str]:
         largest = max((_id_number(t.id) for t in self.iter_all()), default=0)
-        return f"TX-{self.sequence.next_number('transaction', largest):06d}"
+        first = self.sequence.next_number("transaction", largest, count)
+        return [f"TX-{number:06d}" for number in range(first, first + count)]
+
+    def next_id(self) -> str:
+        return self.next_ids(1)[0]
 
     def append(self, transaction: Transaction) -> None:
         append_jsonl(self.path, transaction.to_dict())

@@ -109,3 +109,10 @@ class MonthlySummary:
         if self.budget is None:
             return 0
         return max(self.total_expense - self.budget, 0)
+
+@dataclass(frozen=True)
+class ImportResult:
+    """가져오기 결과."""
+
+    imported: int
+    skipped: list[tuple[int, str]]
