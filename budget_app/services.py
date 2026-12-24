@@ -2,12 +2,17 @@
 
 import heapq
 from collections.abc import Iterable, Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from budget_app import validators
 from budget_app.errors import BudgetError
-from budget_app.models import SearchFilter, Transaction, TransactionDraft
+from budget_app.models import (
+    SearchFilter,
+    Transaction,
+    TransactionChanges,
+    TransactionDraft,
+)
 from budget_app.repositories import CategoryStore, TransactionRepository
 
 
@@ -70,7 +75,36 @@ class BudgetService:
         transaction = Transaction(id=self.transactions.next_id(), **asdict(draft))
         self.transactions.append(transaction)
         return transaction
+    def get(self, transaction_id: str) -> Transaction:
+        for transaction in self.transactions.iter_all():
+            if transaction.id == transaction_id:
+                return transaction
+        raise BudgetError(
+            f"없는 데이터입니다: {transaction_id}",
+            "list 또는 search 로 id를 확인하세요.",
+        )
 
+    def update(self, transaction_id: str, changes: TransactionChanges) -> Transaction:
+        if changes.category is not None:
+            validators.parse_registered_category(
+                changes.category, self.categories.load()
+            )
+        # 없는 id면 여기서 끝나므로 파일을 건드리지 않습니다.
+        current = self.get(transaction_id)
+        values = {k: v for k, v in asdict(changes).items() if v is not None}
+        updated = replace(current, **values)
+        self.transactions.replace_all(
+            updated if t.id == transaction_id else t
+            for t in self.transactions.iter_all()
+        )
+        return updated
+
+    def delete(self, transaction_id: str) -> None:
+        self.get(transaction_id)
+        self.transactions.replace_all(
+            t for t in self.transactions.iter_all() if t.id != transaction_id
+        )
+    
     def latest(self, limit: int) -> list[Transaction]:
         # 파일 전체가 아니라 가장 최신 limit건만 메모리에 남습니다.
         return heapq.nlargest(limit, self.transactions.iter_all(), key=newest_key)

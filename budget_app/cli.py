@@ -14,7 +14,7 @@ from budget_app.decorators import (
 )
 from budget_app.errors import BudgetError, ValidationError
 from budget_app.formatter import format_transactions
-from budget_app.models import SearchFilter
+from budget_app.models import SearchFilter, TransactionChanges
 from budget_app.prompts import ask, ask_transaction
 from budget_app.repositories import initialize
 from budget_app.services import BudgetService, CategoryService
@@ -66,6 +66,10 @@ def build_parser() -> Parser:
             sub.add_argument("-limit", default="10", help="출력 건수 (기본: 10)")
         elif name == "search":
             add_search_options(sub)
+        elif name == "update":
+            add_update_options(sub)
+        elif name == "delete":
+            sub.add_argument("-id", required=True, help="거래 id")
     return parser
 
 
@@ -151,11 +155,58 @@ def run_search(args: argparse.Namespace, data_dir: Path) -> int:
     print(format_transactions(service.search(condition, limit)))
     return 0
 
+def add_update_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("-id", required=True, help="거래 id")
+    parser.add_argument("-date", help="날짜 YYYY-MM-DD")
+    parser.add_argument("-type", help="income 또는 expense")
+    parser.add_argument("-category", help="카테고리")
+    parser.add_argument("-amount", help="금액")
+    parser.add_argument("-memo", help="메모 (-memo= 는 비우기)")
+    parser.add_argument("-tags", help="태그 전체 교체 (-tags= 는 비우기)")
+
+
+def build_changes(
+    args: argparse.Namespace, categories: list[str]
+) -> TransactionChanges:
+    """전달한 옵션만 검증해 담습니다. 빈 문자열도 '전달한 값'입니다."""
+    values = (args.date, args.type, args.category, args.amount, args.memo, args.tags)
+    if all(value is None for value in values):
+        raise ValidationError(
+            "바꿀 항목이 없습니다.", "-amount, -memo 처럼 바꿀 값을 지정하세요."
+        )
+    return TransactionChanges(
+        date=None if args.date is None else validators.parse_date(args.date),
+        type=None if args.type is None else validators.parse_type(args.type),
+        category=None if args.category is None
+        else validators.parse_registered_category(args.category, categories),
+        amount=None if args.amount is None else validators.parse_amount(args.amount),
+        memo=None if args.memo is None else validators.normalize_memo(args.memo),
+        tags=None if args.tags is None else validators.parse_tags(args.tags),
+    )
+
+
+def run_update(args: argparse.Namespace, data_dir: Path) -> int:
+    service = BudgetService(data_dir)
+    changes = build_changes(args, service.category_names())
+    updated = service.update(args.id.strip().upper(), changes)
+    print(f"[수정 완료] id={updated.id}")
+    print(format_transactions([updated]))
+    return 0
+
+
+def run_delete(args: argparse.Namespace, data_dir: Path) -> int:
+    transaction_id = args.id.strip().upper()
+    BudgetService(data_dir).delete(transaction_id)
+    print(f"[삭제 완료] id={transaction_id}")
+    return 0
+
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "add": run_add,
     "list": run_list,
     "category": run_category,
     "search": run_search,
+    "update": run_update,
+    "delete": run_delete,
 }
 
 

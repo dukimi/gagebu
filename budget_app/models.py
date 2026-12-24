@@ -60,3 +60,15 @@ class SearchFilter:
     type: TransactionType | None = None
     keyword: str | None = None
     tag: str | None = None
+
+
+@dataclass(frozen=True)
+class TransactionChanges:
+    """수정할 값. None은 '바꾸지 않음'이고, 빈 값은 '비움'입니다."""
+
+    date: str | None = None
+    type: TransactionType | None = None
+    category: str | None = None
+    amount: int | None = None
+    memo: str | None = None
+    tags: list[str] | None = None
