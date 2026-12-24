@@ -1,0 +1,181 @@
+"""JSONL 파일을 읽고 안전하게 저장합니다."""
+
+import json
+import os
+import tempfile
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from typing import Any
+
+from budget_app import validators
+from budget_app.errors import CorruptedFileError, ValidationError
+from budget_app.models import Transaction
+
+TRANSACTIONS_FILE = "transactions.jsonl"
+CATEGORIES_FILE = "categories.jsonl"
+BUDGETS_FILE = "budgets.jsonl"
+RECURRING_FILE = "recurring.jsonl"
+META_FILE = "meta.jsonl"
+DATA_FILES = (
+    TRANSACTIONS_FILE,
+    CATEGORIES_FILE,
+    BUDGETS_FILE,
+    RECURRING_FILE,
+    META_FILE,
+)
+DEFAULT_CATEGORIES = ("food", "transport", "rent", "salary", "etc")
+
+
+def read_jsonl(path: Path) -> Iterator[tuple[int, dict[str, Any]]]:
+    """(줄 번호, dict)를 한 줄씩 돌려줍니다."""
+    if not path.exists():
+        return
+    line_number = 0
+    with path.open(encoding="utf-8-sig") as file:
+        try:
+            for line in file:
+                line_number += 1
+                if not line.strip():
+                    continue
+                record = json.loads(line)
+                if not isinstance(record, dict):
+                    raise CorruptedFileError(path.name, line_number)
+                yield line_number, record
+        except json.JSONDecodeError:
+            raise CorruptedFileError(path.name, line_number) from None
+        except UnicodeDecodeError:
+            raise CorruptedFileError(path.name, line_number + 1) from None
+
+
+def _to_line(record: dict[str, Any]) -> str:
+    return json.dumps(record, ensure_ascii=False) + "\n"
+
+
+def _ends_without_newline(path: Path) -> bool:
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+    with path.open("rb") as file:
+        file.seek(-1, os.SEEK_END)
+        return file.read(1) != b"\n"
+
+
+def append_jsonl(path: Path, record: dict[str, Any]) -> None:
+    """파일 끝에 한 줄을 추가합니다."""
+    prefix = "\n" if _ends_without_newline(path) else ""
+    with path.open("a", encoding="utf-8", newline="\n") as file:
+        file.write(prefix + _to_line(record))
+        file.flush()
+        os.fsync(file.fileno())
+
+
+def write_jsonl_atomic(path: Path, records: Iterable[dict[str, Any]]) -> None:
+    """임시 파일에 모두 쓴 뒤 원본과 교체합니다."""
+    handle, temp_name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    temp_path = Path(temp_name)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
+            for record in records:
+                file.write(_to_line(record))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp_path, path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def initialize(data_dir: Path) -> bool:
+    """없는 폴더와 파일을 만들고, 새로 만든 것이 있으면 True를 반환합니다."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    created = False
+    for name in DATA_FILES:
+        path = data_dir / name
+        if not path.exists():
+            path.touch()
+            created = True
+
+    categories = CategoryStore(data_dir)
+    if not categories.load():
+        categories.save(DEFAULT_CATEGORIES)
+        created = True
+    return created
+
+
+class CategoryStore:
+    """카테고리 파일을 담당합니다."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / CATEGORIES_FILE
+
+    def load(self) -> list[str]:
+        names: list[str] = []
+        for line_number, record in read_jsonl(self.path):
+            name = record.get("name")
+            if not isinstance(name, str):
+                raise CorruptedFileError(self.path.name, line_number)
+            names.append(name)
+        return names
+
+    def save(self, names: Iterable[str]) -> None:
+        write_jsonl_atomic(self.path, ({"name": name} for name in names))
+
+
+class IdSequence:
+    """마지막으로 발급한 번호를 meta 파일에 기록합니다."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / META_FILE
+
+    def _load(self) -> dict[str, int]:
+        numbers: dict[str, int] = {}
+        for line_number, record in read_jsonl(self.path):
+            name, last = record.get("name"), record.get("last")
+            if not isinstance(name, str) or not isinstance(last, int):
+                raise CorruptedFileError(self.path.name, line_number)
+            numbers[name] = last
+        return numbers
+
+    def next_number(self, name: str, largest_in_file: int) -> int:
+        numbers = self._load()
+        number = max(numbers.get(name, 0), largest_in_file) + 1
+        numbers[name] = number
+        write_jsonl_atomic(
+            self.path,
+            ({"name": key, "last": value} for key, value in numbers.items()),
+        )
+        return number
+
+
+def _id_number(transaction_id: str) -> int:
+    return int(transaction_id.removeprefix("TX-"))
+
+
+class TransactionRepository:
+    """거래 파일을 담당합니다."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / TRANSACTIONS_FILE
+        self.sequence = IdSequence(data_dir)
+
+    def iter_all(self) -> Iterator[Transaction]:
+        """거래를 한 건씩 읽어 돌려줍니다."""
+        for line_number, record in read_jsonl(self.path):
+            try:
+                transaction = Transaction.from_dict(record)
+                _id_number(transaction.id)
+                validators.parse_date(transaction.date)
+                validators.parse_type(transaction.type)
+                if type(transaction.amount) is not int or transaction.amount <= 0:
+                    raise ValueError("amount")
+            except (KeyError, TypeError, ValueError, AttributeError, ValidationError):
+                raise CorruptedFileError(self.path.name, line_number) from None
+            yield transaction
+
+    def next_id(self) -> str:
+        largest = max((_id_number(t.id) for t in self.iter_all()), default=0)
+        return f"TX-{self.sequence.next_number('transaction', largest):06d}"
+
+    def append(self, transaction: Transaction) -> None:
+        append_jsonl(self.path, transaction.to_dict())
+
+    def replace_all(self, transactions: Iterable[Transaction]) -> None:
+        write_jsonl_atomic(self.path, (t.to_dict() for t in transactions))
