@@ -36,3 +36,15 @@ class Transaction:
             tags=list(data.get("tags", [])),
             source=data.get("source"),
         )
+
+
+@dataclass(frozen=True)
+class TransactionDraft:
+    """아직 id가 없는 입력값."""
+
+    type: TransactionType
+    date: str
+    amount: int
+    category: str
+    memo: str = ""
+    tags: list[str] = field(default_factory=list)

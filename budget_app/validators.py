@@ -94,3 +94,11 @@ def parse_tags(text: str) -> list[str]:
     """쉼표로 나눈 뒤 공백, 빈 값, 중복을 제거합니다."""
     tags = (part.strip() for part in text.split(","))
     return list(dict.fromkeys(tag for tag in tags if tag))
+
+
+def parse_positive_int(text: str) -> int:
+    """1 이상의 정수를 반환합니다. (-limit 등)"""
+    value = text.strip()
+    if not (value.isascii() and value.isdigit()) or int(value) <= 0:
+        raise ValidationError("1 이상의 정수를 입력해야 합니다.", "예: -limit 10")
+    return int(value)

@@ -1,9 +1,12 @@
 """업무 규칙을 처리합니다. 화면 입출력은 하지 않습니다."""
 
+import heapq
+from dataclasses import asdict
 from pathlib import Path
 
 from budget_app import validators
 from budget_app.errors import BudgetError
+from budget_app.models import Transaction, TransactionDraft
 from budget_app.repositories import CategoryStore, TransactionRepository
 
 
@@ -44,3 +47,29 @@ class CategoryService:
             )
         self.categories.save(n for n in names if n != name)
         return name
+
+
+def newest_key(transaction: Transaction) -> tuple[str, int]:
+    """최신순 기준: 날짜, 같은 날은 id 번호."""
+    return transaction.date, int(transaction.id.removeprefix("TX-"))
+
+
+class BudgetService:
+    """거래 추가와 조회 규칙."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.categories = CategoryStore(data_dir)
+        self.transactions = TransactionRepository(data_dir)
+
+    def category_names(self) -> list[str]:
+        return sorted(self.categories.load())
+
+    def add(self, draft: TransactionDraft) -> Transaction:
+        validators.parse_registered_category(draft.category, self.categories.load())
+        transaction = Transaction(id=self.transactions.next_id(), **asdict(draft))
+        self.transactions.append(transaction)
+        return transaction
+
+    def latest(self, limit: int) -> list[Transaction]:
+        # 파일 전체가 아니라 가장 최신 limit건만 메모리에 남습니다.
+        return heapq.nlargest(limit, self.transactions.iter_all(), key=newest_key)

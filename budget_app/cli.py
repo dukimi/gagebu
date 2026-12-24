@@ -13,9 +13,10 @@ from budget_app.decorators import (
     setup_logging,
 )
 from budget_app.errors import BudgetError, ValidationError
-from budget_app.prompts import ask
+from budget_app.formatter import format_transactions
+from budget_app.prompts import ask, ask_transaction
 from budget_app.repositories import initialize
-from budget_app.services import CategoryService
+from budget_app.services import BudgetService, CategoryService
 
 COMMANDS = {
     "add": "거래 추가",
@@ -60,6 +61,8 @@ def build_parser() -> Parser:
         sub.add_argument("-datadir", default=argparse.SUPPRESS, help="저장 폴더")
         if name == "category":
             add_category_actions(sub)
+        elif name == "list":
+            sub.add_argument("-limit", default="10", help="출력 건수 (기본: 10)")
     return parser
 
 
@@ -90,7 +93,22 @@ def run_category(args: argparse.Namespace, data_dir: Path) -> int:
     return 0
 
 
+def run_add(args: argparse.Namespace, data_dir: Path) -> int:
+    service = BudgetService(data_dir)
+    draft = ask_transaction(service.category_names())
+    print(f"[저장 완료] id={service.add(draft).id}")
+    return 0
+
+
+def run_list(args: argparse.Namespace, data_dir: Path) -> int:
+    limit = validators.parse_positive_int(args.limit)
+    print(format_transactions(BudgetService(data_dir).latest(limit)))
+    return 0
+
+
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
+    "add": run_add,
+    "list": run_list,
     "category": run_category,
 }
 
