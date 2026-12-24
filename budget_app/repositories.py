@@ -9,7 +9,7 @@ from typing import Any
 
 from budget_app import validators
 from budget_app.errors import CorruptedFileError, ValidationError
-from budget_app.models import Transaction
+from budget_app.models import Budget, Transaction
 
 TRANSACTIONS_FILE = "transactions.jsonl"
 CATEGORIES_FILE = "categories.jsonl"
@@ -118,6 +118,26 @@ class CategoryStore:
     def save(self, names: Iterable[str]) -> None:
         write_jsonl_atomic(self.path, ({"name": name} for name in names))
 
+class BudgetStore:
+    """예산 파일을 담당합니다."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.path = data_dir / BUDGETS_FILE
+
+    def load(self) -> list[Budget]:
+        budgets: list[Budget] = []
+        for line_number, record in read_jsonl(self.path):
+            month, amount = record.get("month"), record.get("amount")
+            if not isinstance(month, str) or type(amount) is not int or amount <= 0:
+                raise CorruptedFileError(self.path.name, line_number)
+            budgets.append(Budget(month, amount))
+        return budgets
+
+    def save(self, budgets: Iterable[Budget]) -> None:
+        write_jsonl_atomic(
+            self.path,
+            ({"month": b.month, "amount": b.amount} for b in budgets),
+        )
 
 class IdSequence:
     """마지막으로 발급한 번호를 meta 파일에 기록합니다."""

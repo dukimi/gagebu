@@ -72,3 +72,40 @@ class TransactionChanges:
     amount: int | None = None
     memo: str | None = None
     tags: list[str] | None = None
+
+
+@dataclass(frozen=True)
+class Budget:
+    """한 달의 예산."""
+
+    month: str
+    amount: int
+
+
+@dataclass(frozen=True)
+class MonthlySummary:
+    """월별 요약 결과."""
+
+    month: str
+    count: int
+    total_income: int
+    total_expense: int
+    top_categories: list[tuple[str, int]]
+    budget: int | None = None
+
+    @property
+    def balance(self) -> int:
+        return self.total_income - self.total_expense
+
+    @property
+    def usage_rate(self) -> float | None:
+        if self.budget is None:
+            return None
+        return self.total_expense / self.budget * 100
+
+    @property
+    def over_amount(self) -> int:
+        """예산을 넘은 금액. 넘지 않았으면 0."""
+        if self.budget is None:
+            return 0
+        return max(self.total_expense - self.budget, 0)

@@ -8,12 +8,18 @@ from pathlib import Path
 from budget_app import validators
 from budget_app.errors import BudgetError
 from budget_app.models import (
+    Budget,
+    MonthlySummary,
     SearchFilter,
     Transaction,
     TransactionChanges,
     TransactionDraft,
 )
-from budget_app.repositories import CategoryStore, TransactionRepository
+from budget_app.repositories import (
+    BudgetStore,
+    CategoryStore,
+    TransactionRepository,
+)
 
 
 class CategoryService:
@@ -66,7 +72,37 @@ class BudgetService:
     def __init__(self, data_dir: Path) -> None:
         self.categories = CategoryStore(data_dir)
         self.transactions = TransactionRepository(data_dir)
+        self.budgets = BudgetStore(data_dir)
+    def set_budget(self, month: str, amount: int) -> Budget:
+        budget = Budget(month, amount)
+        others = [b for b in self.budgets.load() if b.month != month]
+        self.budgets.save([*others, budget])
+        return budget
 
+    def list_budgets(self) -> list[Budget]:
+        return sorted(self.budgets.load(), key=lambda b: b.month, reverse=True)
+
+    def summarize(self, month: str, top: int) -> MonthlySummary:
+        count = income = expense = 0
+        by_category: dict[str, int] = {}
+        # 파일을 한 번만 읽으며 모든 합계를 누적합니다.
+        for t in self.transactions.iter_all():
+            if not t.date.startswith(f"{month}-"):
+                continue
+            count += 1
+            if t.type == "income":
+                income += t.amount
+            else:
+                expense += t.amount
+                by_category[t.category] = by_category.get(t.category, 0) + t.amount
+
+        # 금액 내림차순, 같으면 이름순
+        ranked = sorted(by_category.items(), key=lambda item: (-item[1], item[0]))
+        budget = next(
+            (b.amount for b in self.budgets.load() if b.month == month), None
+        )
+        return MonthlySummary(month, count, income, expense, ranked[:top], budget)
+    
     def category_names(self) -> list[str]:
         return sorted(self.categories.load())
 

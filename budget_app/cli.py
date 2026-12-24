@@ -13,7 +13,11 @@ from budget_app.decorators import (
     setup_logging,
 )
 from budget_app.errors import BudgetError, ValidationError
-from budget_app.formatter import format_transactions
+from budget_app.formatter import (
+    format_budgets,
+    format_summary,
+    format_transactions,
+)
 from budget_app.models import SearchFilter, TransactionChanges
 from budget_app.prompts import ask, ask_transaction
 from budget_app.repositories import initialize
@@ -68,6 +72,11 @@ def build_parser() -> Parser:
             add_search_options(sub)
         elif name == "update":
             add_update_options(sub)
+        elif name == "summary":
+            sub.add_argument("-month", required=True, help="YYYY-MM")
+            sub.add_argument("-top", default="5", help="지출 상위 개수 (기본: 5)")
+        elif name == "budget":
+            add_budget_actions(sub)
         elif name == "delete":
             sub.add_argument("-id", required=True, help="거래 id")
     return parser
@@ -200,6 +209,35 @@ def run_delete(args: argparse.Namespace, data_dir: Path) -> int:
     print(f"[삭제 완료] id={transaction_id}")
     return 0
 
+def add_budget_actions(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="action", metavar="action", required=True)
+    for action, description in (("set", "예산 저장"), ("list", "예산 조회")):
+        sub = actions.add_parser(action, help=description, description=description)
+        sub.add_argument("-datadir", default=argparse.SUPPRESS, help="저장 폴더")
+        if action == "set":
+            sub.add_argument("-month", required=True, help="YYYY-MM")
+            sub.add_argument("-amount", required=True, help="예산 금액")
+
+
+def run_budget(args: argparse.Namespace, data_dir: Path) -> int:
+    service = BudgetService(data_dir)
+    if args.action == "list":
+        print(format_budgets(service.list_budgets()))
+        return 0
+    month = validators.parse_month(args.month)
+    amount = validators.parse_amount(args.amount)
+    budget = service.set_budget(month, amount)
+    print(f"[저장 완료] {budget.month} 예산 {budget.amount:,}원")
+    return 0
+
+
+def run_summary(args: argparse.Namespace, data_dir: Path) -> int:
+    month = validators.parse_month(args.month)
+    top = validators.parse_positive_int(args.top)
+    summary = BudgetService(data_dir).summarize(month, top)
+    print(format_summary(summary, top))
+    return 0
+
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "add": run_add,
     "list": run_list,
@@ -207,6 +245,8 @@ HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "search": run_search,
     "update": run_update,
     "delete": run_delete,
+    "budget": run_budget,
+    "summary": run_summary,
 }
 
 

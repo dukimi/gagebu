@@ -3,7 +3,7 @@
 import unicodedata
 from collections.abc import Collection
 
-from budget_app.models import Transaction
+from budget_app.models import Budget, MonthlySummary, Transaction
 
 MAX_MEMO_WIDTH = 30
 
@@ -63,3 +63,37 @@ def format_transactions(transactions: list[Transaction]) -> str:
         for t in transactions
     ]
     return format_table(headers, rows, right_columns={4})
+
+
+def format_budgets(budgets: list[Budget]) -> str:
+    if not budgets:
+        return "데이터 없음"
+    rows = [[b.month, f"{b.amount:,}"] for b in budgets]
+    return format_table(["월", "예산"], rows, right_columns={1})
+
+
+def format_summary(summary: MonthlySummary, top: int) -> str:
+    if summary.count == 0:
+        lines = [f"{summary.month}: 데이터 없음"]
+        if summary.budget is not None:
+            lines.append(f"예산: {summary.budget:,}원")
+        return "\n".join(lines)
+
+    lines = [
+        f"총 수입: {summary.total_income:,}원",
+        f"총 지출: {summary.total_expense:,}원",
+        f"잔액: {summary.balance:,}원",
+    ]
+    if summary.budget is not None:
+        lines.append(
+            f"예산: {summary.budget:,}원 (사용률 {summary.usage_rate:.1f}%)"
+        )
+        if summary.over_amount:
+            lines.append(f"[경고] 예산을 {summary.over_amount:,}원 초과했습니다.")
+
+    lines.append(f"지출 TOP {top}")
+    if not summary.top_categories:
+        lines.append("지출 없음")
+    for rank, (category, amount) in enumerate(summary.top_categories, start=1):
+        lines.append(f"{rank}) {category} {amount:,}원")
+    return "\n".join(lines)
