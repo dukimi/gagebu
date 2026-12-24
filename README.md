@@ -2,7 +2,7 @@
 
 Python 표준 라이브러리만으로 만드는 콘솔 가계부입니다. 거래를 추가·조회·검색·수정·삭제하고, 월별 요약과 예산 초과 경고를 보여 주며, CSV로 가져오고 내보냅니다. 목표는 기능 수가 아니라 **예외 상황에서도 데이터가 안전한 작은 서비스**입니다.
 
-이 문서는 사용 설명서이자 제품 요구사항 문서(PRD)입니다. 구현은 [8. 구현 로드맵](#8-구현-로드맵)의 STEP 순서로 진행합니다. 로드맵에서 상태가 `예정`인 STEP의 명령은 아직 동작하지 않습니다.
+이 문서는 사용 설명서이자 제품 요구사항 문서(PRD)입니다. 구현은 [8. 구현 로드맵](#8-구현-로드맵)의 STEP 순서로 진행합니다. 모든 STEP을 완료했으며, 사용법은 [2장](#2-실행-방법과-주요-명령)에 있습니다.
 
 ## 목차
 
@@ -58,38 +58,145 @@ python -m budget_app -help
 python -m budget_app [-datadir 폴더] <command> [options]
 ```
 
-### 명령 요약
+### 명령어 설명서
 
-| 명령 | 하는 일 | 입력 방식 |
+모든 명령은 `python -m budget_app` 뒤에 씁니다. `[ ]`는 생략할 수 있는 항목입니다.
+
+**공통 옵션**
+
+| 옵션 | 설명 |
+| --- | --- |
+| `-help` | 사용법 출력. 모든 명령에 붙일 수 있습니다 (예: `search -help`) |
+| `-datadir 폴더` | 저장 폴더 변경 (기본 `./data`) |
+
+**거래**
+
+| 명령 | 옵션 | 설명 |
 | --- | --- | --- |
-| `add` | 거래 추가 | 대화형 |
-| `list [-limit N]` | 최신순 목록 | 옵션 |
-| `search [조건...]` | 조건 검색 | 옵션 |
-| `summary -month YYYY-MM [-top N]` | 월별 요약 | 옵션 |
-| `budget set -month YYYY-MM -amount 금액` | 월 예산 저장 | 옵션 |
-| `budget list` | 저장된 예산 조회 | 옵션 |
-| `category add` / `list` / `remove` | 카테고리 관리 | 대화형 (`-name`도 가능) |
-| `update -id ID [바꿀 필드...]` | 거래 수정 | 옵션 |
-| `delete -id ID` | 거래 삭제 | 옵션 |
-| `import -from 파일.csv` | CSV 가져오기 | 옵션 |
-| `export -out 파일.csv (기간 조건)` | CSV 내보내기 | 옵션 |
-| `backup` | 백업 파일 생성 (보너스) | 옵션 |
-| `recurring add` / `list` / `remove` / `run` | 반복 내역 (보너스) | `add`만 대화형 |
+| `add` | 없음 (대화형) | 날짜, 타입, 카테고리, 금액, 메모, 태그를 차례로 입력 |
+| `list` | `[-limit N]` | 최신순 목록. 기본 10건 |
+| `search` | `[-from 날짜] [-to 날짜] [-category 이름] [-type income\|expense] [-q 키워드] [-tag 태그] [-limit N]` | 조건 검색. 조건(`-limit` 제외)은 하나 이상 필요하며 모두 만족해야 합니다 |
+| `update` | `-id ID [-date] [-type] [-category] [-amount] [-memo] [-tags]` | 지정한 항목만 수정. `-memo=`, `-tags=`는 비우기 |
+| `delete` | `-id ID` | 거래 삭제 |
 
-### 주요 명령 예시
+**예산과 요약**
+
+| 명령 | 옵션 | 설명 |
+| --- | --- | --- |
+| `budget set` | `-month YYYY-MM -amount 금액` | 월 예산 저장. 같은 달은 덮어씁니다 |
+| `budget list` | 없음 | 저장된 예산 목록 |
+| `summary` | `-month YYYY-MM [-top N]` | 수입, 지출, 잔액, 예산 사용률, 지출 상위 N개(기본 5) |
+
+**카테고리**
+
+| 명령 | 옵션 | 설명 |
+| --- | --- | --- |
+| `category list` | 없음 | 카테고리 목록 |
+| `category add` | `[-name 이름]` | 추가. 이름을 생략하면 입력받습니다 |
+| `category remove` | `[-name 이름]` | 삭제. 거래나 반복 내역이 사용 중이면 거부합니다 |
+
+**파일과 반복 내역**
+
+| 명령 | 옵션 | 설명 |
+| --- | --- | --- |
+| `import` | `-from 파일.csv` | CSV 일괄 등록. 잘못된 행은 건너뜁니다 |
+| `export` | `-out 파일.csv`와 `-month YYYY-MM` 또는 `-from 날짜 -to 날짜` | 기간의 거래를 CSV로 저장 |
+| `backup` | 없음 | 저장 파일을 zip으로 백업 |
+| `recurring add` | 없음 (대화형) | 매월 반복 규칙 등록 |
+| `recurring list` | 없음 | 규칙 목록 |
+| `recurring remove` | `-id RC-0001` | 규칙 삭제. 이미 만든 거래는 남습니다 |
+| `recurring run` | `-month YYYY-MM` | 그달의 거래 생성. 다시 실행해도 중복되지 않습니다 |
+
+> PowerShell에서 태그를 여러 개 지정할 때는 `-tags "meal,friend"`처럼 따옴표로 감싸야 합니다.
+
+### 시연 예시
+
+`demo-data` 폴더만 사용하므로 실제 기록(`data`)은 바뀌지 않습니다. 위에서부터 순서대로 실행합니다.
+
+**준비**: 아래 내용을 `demo.csv`(UTF-8)로 저장합니다. 마지막 행은 일부러 넣은 잘못된 날짜입니다.
+
+```csv
+date,type,category,amount,memo,tags
+2026-12-01,expense,rent,500000,12월 월세,fixed
+2026-12-05,income,salary,2000000,12월 월급,fixed
+2026-12-10,expense,food,12000,점심,"meal,friend"
+2026-12-15,expense,transport,55000,교통카드 충전,
+2026-13-01,expense,food,1000,잘못된 날짜,
+```
+
+처음부터 다시 시연할 때는 `demo-data` 폴더를 지웁니다.
+
+**① 초기화와 카테고리**: 저장 파일과 기본 카테고리가 자동 생성됩니다.
 
 ```bash
-python -m budget_app add
-python -m budget_app list -limit 3
-python -m budget_app search -from 2024-01-01 -to 2024-01-31 -category food -q 점심
-python -m budget_app budget set -month 2024-01 -amount 500000
-python -m budget_app summary -month 2024-01 -top 3
-python -m budget_app update -id TX-000002 -amount 15000 -memo "점심 할인"
-python -m budget_app delete -id TX-000004
-python -m budget_app export -out export.csv -month 2024-01
-python -m budget_app import -from import.csv
-python -m budget_app backup
-python -m budget_app recurring run -month 2024-02
+python -m budget_app category list -datadir demo-data
+python -m budget_app category add -name cafe -datadir demo-data
+```
+
+**② 가져오기**: 정상 4건은 등록하고, 6행은 이유를 알려 주며 건너뜁니다.
+
+```bash
+python -m budget_app import -from demo.csv -datadir demo-data
+```
+
+**③ 대화형 추가**: 날짜에 `2026-13-40`을 먼저 입력하면 그 항목만 다시 묻습니다. 이어서 `2026-12-20`, `expense`, `food`, `45000`, `팀 회식`, `meal`을 입력합니다.
+
+```bash
+python -m budget_app add -datadir demo-data
+```
+
+**④ 조회와 검색**: 최신순 표와 조건 검색을 보여 줍니다.
+
+```bash
+python -m budget_app list -limit 3 -datadir demo-data
+python -m budget_app search -tag meal -type expense -datadir demo-data
+```
+
+**⑤ 예산 경고**: 지출 612,000원, 사용률 102.0%, 12,000원 초과 경고가 나옵니다.
+
+```bash
+python -m budget_app budget set -month 2026-12 -amount 600000 -datadir demo-data
+python -m budget_app summary -month 2026-12 -top 3 -datadir demo-data
+```
+
+**⑥ 수정과 삭제**: 금액을 고치면 사용률이 99.5%가 되어 경고가 사라집니다.
+
+```bash
+python -m budget_app update -id TX-000005 -amount 30000 -datadir demo-data
+python -m budget_app summary -month 2026-12 -datadir demo-data
+python -m budget_app delete -id TX-000004 -datadir demo-data
+```
+
+**⑦ 오류 처리**: 스택트레이스 없이 원인과 힌트가 나옵니다. 없는 id와 사용 중 카테고리는 종료 코드 1, 잘못된 입력은 2입니다.
+
+```bash
+python -m budget_app delete -id TX-999999 -datadir demo-data
+python -m budget_app category remove -name food -datadir demo-data
+python -m budget_app summary -month 2026-13 -datadir demo-data
+```
+
+**⑧ 내보내기와 백업**: 4건이 CSV로 저장되고, 시각이 붙은 zip이 만들어집니다.
+
+```bash
+python -m budget_app export -out demo-export.csv -month 2026-12 -datadir demo-data
+python -m budget_app backup -datadir demo-data
+```
+
+**⑨ 반복 내역**: `expense`, `rent`, `100000`, `31`, `관리비`, `fixed`를 입력합니다. 2027년 2월에는 말일인 28일로 생성되고, 두 번째 실행은 건너뜁니다.
+
+```bash
+python -m budget_app recurring add -datadir demo-data
+python -m budget_app recurring run -month 2027-02 -datadir demo-data
+python -m budget_app recurring run -month 2027-02 -datadir demo-data
+python -m budget_app search -from 2027-02-01 -datadir demo-data
+```
+
+**⑩ 내부 동작 확인**: 저장 형식, 데코레이터가 남긴 로그, 테스트를 보여 줍니다. (PowerShell 기준)
+
+```powershell
+Get-Content demo-data\transactions.jsonl -Encoding utf8
+Get-Content demo-data\app.log -Tail 9 -Encoding utf8
+python -m unittest discover -s tests
 ```
 
 ### 테스트
@@ -279,7 +386,7 @@ $ python -m budget_app summary -month 2024-01 -top 3
 ```text
 $ python -m budget_app category remove -name food
 [오류] 사용 중인 카테고리는 삭제할 수 없습니다: food (거래 1건, 반복 내역 0건)
-[힌트] search -category food 로 확인한 뒤 update 로 카테고리를 바꾸세요.
+[힌트] 거래는 update 로 바꾸고, 반복 내역은 recurring remove 로 지우세요.
 ```
 
 ### F-07 거래 수정 `update` (옵션 기반으로 고정)
@@ -440,7 +547,7 @@ $ python -m budget_app recurring run -month 2024-02
 │   ├── __main__.py       # python -m budget_app 진입점
 │   ├── cli.py            # 명령·옵션 정의, 명령별 실행 함수
 │   ├── prompts.py        # input() 대화형 입력과 재입력
-│   ├── services.py       # 업무 규칙: BudgetService, RecurringService
+│   ├── services.py       # 업무 규칙: CategoryService, BudgetService, RecurringService
 │   ├── repositories.py   # JSONL 읽기·쓰기, 원자적 교체, 백업
 │   ├── csv_io.py         # CSV 읽기·쓰기
 │   ├── models.py         # dataclass
