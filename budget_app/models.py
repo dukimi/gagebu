@@ -48,3 +48,15 @@ class TransactionDraft:
     category: str
     memo: str = ""
     tags: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SearchFilter:
+    """검색 조건. None인 항목은 검사하지 않습니다."""
+
+    date_from: str | None = None
+    date_to: str | None = None
+    category: str | None = None
+    type: TransactionType | None = None
+    keyword: str | None = None
+    tag: str | None = None

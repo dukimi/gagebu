@@ -14,6 +14,7 @@ from budget_app.decorators import (
 )
 from budget_app.errors import BudgetError, ValidationError
 from budget_app.formatter import format_transactions
+from budget_app.models import SearchFilter
 from budget_app.prompts import ask, ask_transaction
 from budget_app.repositories import initialize
 from budget_app.services import BudgetService, CategoryService
@@ -63,6 +64,8 @@ def build_parser() -> Parser:
             add_category_actions(sub)
         elif name == "list":
             sub.add_argument("-limit", default="10", help="출력 건수 (기본: 10)")
+        elif name == "search":
+            add_search_options(sub)
     return parser
 
 
@@ -105,11 +108,54 @@ def run_list(args: argparse.Namespace, data_dir: Path) -> int:
     print(format_transactions(BudgetService(data_dir).latest(limit)))
     return 0
 
+def add_search_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("-from", dest="date_from", help="시작일 YYYY-MM-DD")
+    parser.add_argument("-to", dest="date_to", help="종료일 YYYY-MM-DD")
+    parser.add_argument("-category", help="카테고리")
+    parser.add_argument("-type", help="income 또는 expense")
+    parser.add_argument("-q", help="메모 키워드")
+    parser.add_argument("-tag", help="태그")
+    parser.add_argument("-limit", help="출력 건수 (생략하면 전부)")
+
+
+def build_filter(args: argparse.Namespace, categories: list[str]) -> SearchFilter:
+    """옵션 값을 검증해 검색 조건으로 만듭니다."""
+    values = (args.date_from, args.date_to, args.category, args.type, args.q, args.tag)
+    if all(value is None for value in values):
+        raise ValidationError(
+            "검색 조건이 없습니다.", "조건 없이 보려면 list 를 사용하세요."
+        )
+    for value in (args.q, args.tag):
+        if value is not None and not value.strip():
+            raise ValidationError("검색어가 비어 있습니다.", "찾을 값을 입력하세요.")
+
+    condition = SearchFilter(
+        date_from=None if args.date_from is None
+        else validators.parse_date(args.date_from),
+        date_to=None if args.date_to is None
+        else validators.parse_date(args.date_to),
+        category=None if args.category is None
+        else validators.parse_registered_category(args.category, categories),
+        type=None if args.type is None else validators.parse_type(args.type),
+        keyword=None if args.q is None else args.q.strip(),
+        tag=None if args.tag is None else args.tag.strip(),
+    )
+    validators.validate_period(condition.date_from, condition.date_to)
+    return condition
+
+
+def run_search(args: argparse.Namespace, data_dir: Path) -> int:
+    service = BudgetService(data_dir)
+    condition = build_filter(args, service.category_names())
+    limit = None if args.limit is None else validators.parse_positive_int(args.limit)
+    print(format_transactions(service.search(condition, limit)))
+    return 0
 
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "add": run_add,
     "list": run_list,
     "category": run_category,
+    "search": run_search,
 }
 
 

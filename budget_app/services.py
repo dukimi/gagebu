@@ -1,12 +1,13 @@
 """업무 규칙을 처리합니다. 화면 입출력은 하지 않습니다."""
 
 import heapq
+from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from pathlib import Path
 
 from budget_app import validators
 from budget_app.errors import BudgetError
-from budget_app.models import Transaction, TransactionDraft
+from budget_app.models import SearchFilter, Transaction, TransactionDraft
 from budget_app.repositories import CategoryStore, TransactionRepository
 
 
@@ -73,3 +74,32 @@ class BudgetService:
     def latest(self, limit: int) -> list[Transaction]:
         # 파일 전체가 아니라 가장 최신 limit건만 메모리에 남습니다.
         return heapq.nlargest(limit, self.transactions.iter_all(), key=newest_key)
+    
+    def search(
+        self, condition: SearchFilter, limit: int | None = None
+    ) -> list[Transaction]:
+        # 읽기 -> 필터 -> 정렬. 조건에 맞는 거래만 메모리에 남습니다.
+        matched = filter_transactions(self.transactions.iter_all(), condition)
+        if limit is None:
+            return sorted(matched, key=newest_key, reverse=True)
+        return heapq.nlargest(limit, matched, key=newest_key)
+
+
+def filter_transactions(
+    transactions: Iterable[Transaction], condition: SearchFilter
+) -> Iterator[Transaction]:
+    """모든 조건(AND)에 맞는 거래만 하나씩 내보냅니다."""
+    for t in transactions:
+        if condition.date_from and t.date < condition.date_from:
+            continue
+        if condition.date_to and t.date > condition.date_to:
+            continue
+        if condition.category and t.category != condition.category:
+            continue
+        if condition.type and t.type != condition.type:
+            continue
+        if condition.keyword and condition.keyword.casefold() not in t.memo.casefold():
+            continue
+        if condition.tag and condition.tag not in t.tags:
+            continue
+        yield t
