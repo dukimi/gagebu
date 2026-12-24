@@ -3,12 +3,14 @@
 import json
 import os
 import tempfile
+import zipfile
+from datetime import datetime
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from budget_app import validators
-from budget_app.errors import CorruptedFileError, ValidationError
+from budget_app.errors import BudgetError, CorruptedFileError, ValidationError
 from budget_app.models import Budget, Transaction
 
 TRANSACTIONS_FILE = "transactions.jsonl"
@@ -99,6 +101,30 @@ def initialize(data_dir: Path) -> bool:
         created = True
     return created
 
+def create_backup(data_dir: Path, now: datetime | None = None) -> Path:
+    """저장 파일(*.jsonl)을 zip으로 묶고 그 경로를 반환합니다."""
+    backup_dir = data_dir / "backups"
+    backup_dir.mkdir(exist_ok=True)
+    stem = f"backup-{(now or datetime.now()):%Y%m%d-%H%M%S}"
+
+    path = backup_dir / f"{stem}.zip"
+    number = 0
+    while path.exists():  # 같은 초에 실행하면 -1, -2를 붙임
+        number += 1
+        path = backup_dir / f"{stem}-{number}.zip"
+
+    try:
+        # "x" 모드는 이미 있는 파일을 덮어쓰지 않습니다.
+        with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED) as archive:
+            for source in sorted(data_dir.glob("*.jsonl")):
+                archive.write(source, arcname=source.name)
+        with zipfile.ZipFile(path) as archive:  # 다시 열어 손상 확인
+            if archive.testzip() is not None:
+                raise BudgetError("백업 파일이 손상되었습니다.", "다시 실행해 주세요.")
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path
 
 class CategoryStore:
     """카테고리 파일을 담당합니다."""

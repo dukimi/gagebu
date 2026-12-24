@@ -20,7 +20,7 @@ from budget_app.formatter import (
 )
 from budget_app.models import SearchFilter, TransactionChanges
 from budget_app.prompts import ask, ask_transaction
-from budget_app.repositories import initialize
+from budget_app.repositories import create_backup, initialize
 from budget_app.services import BudgetService, CategoryService
 
 COMMANDS = {
@@ -277,6 +277,10 @@ def run_export(args: argparse.Namespace, data_dir: Path) -> int:
     print(f"[완료] {args.out} ({count} records)")
     return 0
 
+def run_backup(args: argparse.Namespace, data_dir: Path) -> int:
+    print(f"[백업 완료] {create_backup(data_dir)}")
+    return 0
+
 HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "add": run_add,
     "list": run_list,
@@ -288,6 +292,7 @@ HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
     "summary": run_summary,
     "import": run_import,
     "export": run_export,
+    "backup": run_backup,
 }
 
 
