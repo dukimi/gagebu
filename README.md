@@ -201,82 +201,123 @@ date,type,category,amount,memo,tags
 
 처음부터 다시 시연할 때는 `demo-data` 폴더를 지웁니다.
 
+> **공통 부분**
+> - `python -m budget_app` : 가계부 프로그램 실행
+> - `-datadir demo-data` : 실제 기록 대신 시연용 `demo-data` 폴더 사용
+
 **① 초기화와 카테고리**: 저장 파일과 기본 카테고리가 자동 생성됩니다.
 
 ```bash
+# 카테고리 목록 보기 (첫 실행이면 저장 파일도 만들어짐)
 python -m budget_app category list -datadir demo-data
+
+# "cafe" 카테고리 새로 추가
 python -m budget_app category add -name cafe -datadir demo-data
 ```
 
 **② 가져오기**: 정상 4건은 등록하고, 6행은 이유를 알려 주며 건너뜁니다.
 
 ```bash
+# demo.csv 파일의 거래를 한 번에 등록
 python -m budget_app import -from demo.csv -datadir demo-data
 ```
 
 **③ 대화형 추가**: 날짜에 `2026-13-40`을 먼저 입력하면 그 항목만 다시 묻습니다. 이어서 `2026-12-20`, `expense`, `food`, `45000`, `팀 회식`, `meal`을 입력합니다.
 
 ```bash
+# 질문에 하나씩 답하며 거래 1건 추가
 python -m budget_app add -datadir demo-data
 ```
 
 **④ 조회와 검색**: 최신순 표와 조건 검색을 보여 줍니다.
 
 ```bash
+# 최신 거래 3건 보기
 python -m budget_app list -limit 3 -datadir demo-data
+
+# 태그가 meal이면서 지출인 거래 찾기
 python -m budget_app search -tag meal -type expense -datadir demo-data
 ```
 
 **⑤ 예산 경고**: 지출 612,000원, 사용률 102.0%, 12,000원 초과 경고가 나옵니다.
 
 ```bash
+# 2026년 12월 예산을 60만 원으로 설정
 python -m budget_app budget set -month 2026-12 -amount 600000 -datadir demo-data
+
+# 2026년 12월 요약 보기 (지출이 많은 카테고리 3개까지)
 python -m budget_app summary -month 2026-12 -top 3 -datadir demo-data
 ```
 
 **⑥ 수정과 삭제**: 금액을 고치면 사용률이 99.5%가 되어 경고가 사라집니다.
 
 ```bash
+# 5번 거래의 금액을 30,000원으로 수정
 python -m budget_app update -id TX-000005 -amount 30000 -datadir demo-data
+
+# 수정 결과가 반영된 12월 요약 다시 보기
 python -m budget_app summary -month 2026-12 -datadir demo-data
+
+# 4번 거래 삭제
 python -m budget_app delete -id TX-000004 -datadir demo-data
 ```
 
 **⑦ 오류 처리**: 스택트레이스 없이 원인과 힌트가 나옵니다. 없는 id와 사용 중 카테고리는 종료 코드 1, 잘못된 입력은 2입니다.
 
 ```bash
+# 없는 거래 삭제 시도 -> "없는 데이터" 안내
 python -m budget_app delete -id TX-999999 -datadir demo-data
+
+# 사용 중인 food 카테고리 삭제 시도 -> 거부
 python -m budget_app category remove -name food -datadir demo-data
+
+# 존재하지 않는 13월 요약 시도 -> 입력 오류
 python -m budget_app summary -month 2026-13 -datadir demo-data
 ```
 
 **⑧ 내보내기와 백업**: 4건이 CSV로 저장되고, 시각이 붙은 zip이 만들어집니다.
 
 ```bash
+# 12월 거래를 demo-export.csv 파일로 저장
 python -m budget_app export -out demo-export.csv -month 2026-12 -datadir demo-data
+
+# 저장 파일 전체를 zip으로 백업
 python -m budget_app backup -datadir demo-data
 ```
 
 **⑨ 반복 내역**: `expense`, `rent`, `100000`, `31`, `관리비`, `fixed`를 입력합니다. 2027년 2월에는 말일인 28일로 생성되고, 두 번째 실행은 건너뜁니다.
 
 ```bash
+# 매월 반복할 거래 규칙 등록
 python -m budget_app recurring add -datadir demo-data
+
+# 2027년 2월분 거래 자동 생성
 python -m budget_app recurring run -month 2027-02 -datadir demo-data
+
+# 같은 명령을 다시 실행 -> 중복 생성하지 않음
 python -m budget_app recurring run -month 2027-02 -datadir demo-data
+
+# 2027년 2월 1일 이후 거래를 찾아 생성 결과 확인
 python -m budget_app search -from 2027-02-01 -datadir demo-data
 ```
 
 **⑩ 내부 동작 확인**: 저장 형식, 데코레이터가 남긴 로그, 테스트를 보여 줍니다. (PowerShell 기준)
 
 ```powershell
+# 거래가 실제로 저장된 파일 내용 보기 (한글은 UTF-8로)
 Get-Content demo-data\transactions.jsonl -Encoding utf8
+
+# 실행 로그의 마지막 9줄 보기
 Get-Content demo-data\app.log -Tail 9 -Encoding utf8
+
+# tests 폴더의 테스트 모두 실행
 python -m unittest discover -s tests
 ```
 
 ### 테스트
 
 ```bash
+# 테스트 모두 실행 (-v: 테스트 이름과 결과를 하나씩 표시)
 python -m unittest discover -s tests -v
 ```
 
@@ -377,7 +418,7 @@ date,type,category,amount,memo,tags
 
 ### F-01 거래 추가 `add`
 
-- 날짜 → 타입 → 카테고리 → 금액 → 메모 → 태그 순서로 `input()`으로 받는다.
+- 날짜 -> 타입 -> 카테고리 -> 금액 -> 메모 -> 태그 순서로 `input()`으로 받는다.
 - 값이 잘못되면 원인과 힌트를 출력하고 같은 항목을 다시 묻는다.
 - 등록되지 않은 카테고리면 등록된 목록과 `category add` 안내를 보여 주고 다시 묻는다.
 - 모든 항목이 끝난 뒤 한 번에 저장한다. 중간에 Ctrl+C를 누르면 아무것도 저장하지 않는다.
@@ -525,7 +566,7 @@ python -m zipfile -e data/backups/backup-20240131-093012.zip data
 
 ### F-12 반복 내역 `recurring` (보너스 2)
 
-- `recurring add`: 타입 → 카테고리 → 금액 → 매월 며칠(1~31) → 메모 → 태그를 대화형으로 받는다.
+- `recurring add`: 타입 -> 카테고리 -> 금액 -> 매월 며칠(1~31) -> 메모 -> 태그를 대화형으로 받는다.
 - `recurring list`: 등록된 규칙을 표로 출력한다.
 - `recurring remove -id RC-0001`: 규칙만 삭제한다. 이미 만들어진 거래는 남는다.
 - `recurring run -month YYYY-MM`: 모든 규칙으로 그달의 거래를 한 번에 만든다.
@@ -585,7 +626,7 @@ $ python -m budget_app recurring run -month 2024-02
 
 - 거래 파일은 `iter_all() -> Iterator[Transaction]` 제너레이터로만 읽는다.
 - `read()`, `readlines()`, `list(iter_all())`로 거래 전체를 메모리에 올리지 않는다.
-- 필터도 제너레이터로 만들어 `읽기 → 필터 → 정렬/집계 → 출력`으로 연결한다.
+- 필터도 제너레이터로 만들어 `읽기 -> 필터 -> 정렬/집계 -> 출력`으로 연결한다.
 - **합격 기준**: `list -limit 10`의 최대 메모리가 1천 건일 때와 10만 건일 때 비슷하다(`tracemalloc`으로 측정).
 
 ### 6.4 저장 원자성 (보너스 4)
@@ -642,7 +683,7 @@ $ python -m budget_app recurring run -month 2024-02
 | 저장소 | `repositories`, `csv_io` | 파일과 객체 사이 변환, 안전한 저장 | 업무 규칙 판단 |
 | 모델 | `models`, `validators`, `errors` | 데이터 구조와 값의 규칙 | 다른 계층 가져오기 |
 
-의존 방향은 `CLI → 서비스 → 저장소 → 모델` 한 방향입니다.
+의존 방향은 `CLI -> 서비스 -> 저장소 -> 모델` 한 방향입니다.
 
 ### 핵심 계약
 
